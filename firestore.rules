@@ -1,0 +1,868 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: {userId} (Firebase Auth UID)
+    // Fields:
+    //   - uid: string (required, immutable, == userId, 1..128 chars)
+    //   - email: string (required, valid email, <= 254 chars)
+    //   - name: string (required, <= 120 chars)
+    //   - phoneNumber: string (required, <= 30 chars)
+    //   - whatsappNumber: string (required, <= 30 chars)
+    //   - role: string|null (optional, 'student' | 'owner' | 'admin'; locked once set for non-admin)
+    //   - profileCompleted: bool (required)
+    //   - createdAt: string (required, immutable for non-admin, 1..50 chars)
+    //   - governorate: string|null (optional, <= 120 chars)
+    //   - center: string|null (optional, <= 120 chars)
+    //   - university: string|null (optional, <= 120 chars)
+    //   - faculty: string|null (optional, <= 120 chars)
+    //   - studentIdCardUrl: string|null (optional, <= 750000 chars, supports inline data URI)
+    //   - ownerType: string|null (optional, <= 120 chars)
+    //   - profileImageUrl: string|null (optional, <= 750000 chars, supports inline data URI)
+    //   - city: string|null (optional, <= 120 chars)
+    //   - isVerified: bool (required, immutable for non-admin; admin-only modification)
+    //
+    // Collection: admins
+    // Document ID: {adminId} (normalized lowercase admin email)
+    // Fields:
+    //   - id: string (required, 1..254 chars)
+    //   - name: string (required, 1..120 chars)
+    //   - email: string (required, valid email, <= 254 chars)
+    //   - phone: string (required, <= 30 chars)
+    //   - role: string (required, 1..120 chars)
+    //   - createdAt: string (required, 1..50 chars)
+    //   - isSuperAdmin: bool (required, only super admin may create/modify/delete super admin records)
+    //
+    // Collection: settings
+    // Document ID: {settingId} (e.g., 'commission')
+    // Fields (for 'commission'):
+    //   - ownerPercent: number (required, 0..100)
+    //   - studentPercent: number (required, 0..100)
+    //   - platformDepositAmount: number (optional, 0..1000000)
+    //   - isOwnerFree: bool (optional)
+    //   - isStudentFree: bool (optional)
+    //   - paymentWalletNumber: string (optional, <= 30 chars)
+    //   - updatedAt: string (optional, 1..50 chars)
+    //
+    // Collection: properties
+    // Document ID: {propertyId}
+    // Fields:
+    //   - id: string (required, immutable for non-admin, 1..128 chars)
+    //   - ownerId: string (required, immutable for non-admin, 1..128 chars)
+    //   - ownerName: string (required, <= 120 chars)
+    //   - ownerPhone: string (required, <= 30 chars)
+    //   - ownerWhatsapp: string (required, <= 30 chars)
+    //   - ownerRating: number (required, immutable for non-admin, 0..5)
+    //   - isOwnerVerified: bool (required, immutable for non-admin, must match users/{uid}.isVerified on create)
+    //   - title: string (required, 1..200 chars)
+    //   - description: string (required, <= 5000 chars)
+    //   - housingType: string (required, 1..50 chars)
+    //   - priceMonthly: number (required, > 0 && <= 200000 for owner; 0..1000000 schema bound)
+    //   - deposit: number (required, 0..1000000)
+    //   - ownerCommissionPercent: number|null (optional, 0..100; tamper-protected on owner create/update)
+    //   - studentCommissionPercent: number|null (optional, 0..100; immutable for non-admin)
+    //   - isOwnerFeeFree: bool (optional, immutable for non-admin)
+    //   - isStudentFeeFree: bool (optional, immutable for non-admin)
+    //   - ownerPaymentStatus: string (optional, 'pending_payment' | 'paid' | 'free')
+    //   - ownerFeeAmount: number (optional, 0..1000000)
+    //   - ownerTransferScreenshotUrl: string|null (optional, <= 750000 chars, supports inline data URI)
+    //   - ownerFeePaidAt: string|null (optional, <= 50 chars)
+    //   - governorate: string (required, <= 120 chars)
+    //   - city: string (required, <= 120 chars)
+    //   - district: string (required, <= 120 chars)
+    //   - nearestUniversity: string (required, <= 200 chars)
+    //   - distanceToUniversity: string (required, <= 200 chars)
+    //   - bedrooms: int (required, 0..100)
+    //   - bathrooms: int (required, 0..100)
+    //   - totalSpots: int (required, 0..100)
+    //   - availableSpots: int (required, 0..100)
+    //   - floor: int (required, -5..200)
+    //   - hasElevator: bool (required)
+    //   - furnishingStatus: string (required, <= 80 chars)
+    //   - amenities: list<string> (required, <= 40 items)
+    //   - images: list<string> (required, <= 15 items, inline data URIs up to 750000 chars)
+    //   - rules: list<string> (required, <= 20 items)
+    //   - status: string (required, 'active' | 'pending' | 'rented')
+    //   - rating: number (required, immutable for non-admin, 0..5)
+    //   - reviewCount: int (required, immutable for non-admin, >= 0)
+    //   - viewsCount: int (required, immutable for non-admin, >= 0)
+    //   - createdAt: string (required, immutable for non-admin, 1..50 chars)
+    //
+    // Collection: viewings
+    // Document ID: {viewingId}
+    // Fields:
+    //   - id: string (required, immutable for non-admin, 1..128 chars)
+    //   - propertyId: string (required, immutable for non-admin, 1..128 chars)
+    //   - propertyTitle: string (required, <= 200 chars)
+    //   - propertyImage: string (required, <= 120000 chars)
+    //   - ownerId: string (required, immutable for non-admin, 1..128 chars)
+    //   - ownerName: string (required, <= 120 chars)
+    //   - studentId: string (required, immutable for non-admin, 1..128 chars)
+    //   - studentName: string (required, <= 120 chars)
+    //   - studentPhone: string (required, <= 30 chars)
+    //   - studentWhatsapp: string (required, <= 30 chars)
+    //   - studentUniversity: string|null (optional, <= 120 chars)
+    //   - studentFaculty: string|null (optional, <= 120 chars)
+    //   - studentIdCardUrl: string|null (optional, <= 750000 chars)
+    //   - bookingPrice: number (required, immutable for non-admin, 0..50000 for student create)
+    //   - transferScreenshotUrl: string|null (optional, <= 750000 chars)
+    //   - vodafoneCashNumber: string (required, immutable for non-admin, <= 30 chars)
+    //   - isEscrowHeld: bool (required, immutable for non-admin)
+    //   - refundStatus: string|null (optional, immutable for non-admin, 'none' | 'requested' | 'refunded')
+    //   - date: string (required, <= 50 chars)
+    //   - timeSlot: string (required, <= 50 chars)
+    //   - attendeesCount: int (required, 1..50)
+    //   - notes: string (required, <= 1000 chars)
+    //   - status: string (required, 'pending' | 'accepted' | 'rejected' | 'refunded' | 'completed' | 'cancelled')
+    //   - createdAt: string (required, immutable for non-admin, 1..50 chars)
+    //
+    // Collection: contracts
+    // Document ID: {contractId}
+    // Fields:
+    //   - id: string (required, 1..128 chars)
+    //   - propertyId: string (required, 1..128 chars)
+    //   - propertyTitle: string (required, <= 200 chars)
+    //   - ownerId: string (required, 1..128 chars)
+    //   - ownerName: string (required, <= 120 chars)
+    //   - studentId: string (required, 1..128 chars)
+    //   - studentName: string (required, <= 120 chars)
+    //   - monthlyRent: number (required, 0..1000000)
+    //   - durationMonths: int (required, 1..120)
+    //   - startDate: string (required, 1..50 chars)
+    //   - commissionRate: number (required, 0..1)
+    //   - commissionAmount: number (required, 0..1000000)
+    //   - commissionStatus: string (required, 'pending' | 'under_review' | 'paid')
+    //   - receiptImage: string|null (optional, <= 750000 chars)
+    //   - notes: string (required, <= 1000 chars)
+    //   - createdAt: string (required, 1..50 chars)
+    //
+    // Collection: transactions
+    // Document ID: {transactionId}
+    // Fields:
+    //   - id: string (required, 1..128 chars)
+    //   - title: string (required, <= 200 chars)
+    //   - partyName: string (required, <= 120 chars)
+    //   - partyRole: string (required, <= 50 chars)
+    //   - partyPhone: string (required, <= 30 chars)
+    //   - propertyTitle: string (required, <= 200 chars)
+    //   - totalAmount: number (required, 0..10000000)
+    //   - commissionAmount: number (required, 0..10000000)
+    //   - status: string (required, <= 50 chars)
+    //   - date: string (required, 1..50 chars)
+    //
+    // Collection: conversations
+    // Document ID: {conversationId}
+    // Fields:
+    //   - participants: list<string> (required, 1..5 non-empty UIDs/IDs, set immutable on participant update)
+    //   - lastMessage: string (optional, <= 2000 chars)
+    //   - lastMessageTime: string|timestamp (optional, 1..50 chars if string)
+    //   - id, propertyId, propertyTitle, ownerId, ownerName, studentId, studentName, unreadCount (optional)
+    //
+    // Subcollection: conversations/{conversationId}/messages
+    // Document ID: {messageId}
+    // Fields:
+    //   - id: string (required, == messageId, 1..128 chars)
+    //   - conversationId: string (required, == conversationId, 1..128 chars)
+    //   - senderId: string (required, == request.auth.uid on participant create, 1..128 chars)
+    //   - receiverId: string (required, <= 128 chars)
+    //   - text: string (required, 1..2000 chars)
+    //   - timestamp: string|timestamp (required, 1..50 chars if string)
+    //   - isRead: bool (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Role, Auth & Settings Helper Functions
+    // ===============================================================
+
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasAuthEmail() {
+      return isAuthenticated() &&
+        'email' in request.auth.token &&
+        request.auth.token.email is string &&
+        request.auth.token.email.size() > 0;
+    }
+
+    // Bootstrapped Super Admin (email/password flow does not require email_verified)
+    function isSuperAdmin() {
+      return hasAuthEmail() &&
+        request.auth.token.email.lower() == 'noornady00@gmail.com';
+    }
+
+    function userDocExists() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function currentUserRole() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', null);
+    }
+
+    function isAdmin() {
+      return isSuperAdmin() ||
+        (isAuthenticated() && request.auth.token.get('role', '') == 'admin') ||
+        (userDocExists() && currentUserRole() == 'admin') ||
+        (hasAuthEmail() &&
+         request.auth.token.get('email_verified', false) == true &&
+         exists(/databases/$(database)/documents/admins/$(request.auth.token.email.lower())));
+    }
+
+    function isStudentRole() {
+      return userDocExists() && currentUserRole() == 'student';
+    }
+
+    function isOwnerRole() {
+      return userDocExists() && currentUserRole() == 'owner';
+    }
+
+    function isGlobalOwnerFree() {
+      return exists(/databases/$(database)/documents/settings/commission) &&
+        get(/databases/$(database)/documents/settings/commission).data.get('isOwnerFree', false) == true;
+    }
+
+    function globalOwnerPercent() {
+      return exists(/databases/$(database)/documents/settings/commission)
+        ? get(/databases/$(database)/documents/settings/commission).data.get(
+            'ownerPercent',
+            get(/databases/$(database)/documents/settings/commission).data.get('ownerCommissionPercent', 10.0)
+          )
+        : 10.0;
+    }
+
+    function isConversationParticipant(conversationId) {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/conversations/$(conversationId)) &&
+        request.auth.uid in get(/databases/$(database)/documents/conversations/$(conversationId)).data.participants;
+    }
+
+    // ===============================================================
+    // Generic Validation Helpers
+    // ===============================================================
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) ||
+        request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string &&
+        email.size() <= 254 &&
+        email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidNullableString(val, maxLen) {
+      return val == null || (val is string && val.size() <= maxLen);
+    }
+
+    function isValidList(listVal, maxSize) {
+      return listVal is list && listVal.size() <= maxSize;
+    }
+
+    // ===============================================================
+    // Domain Validators (Invoked in BOTH create and update)
+    // ===============================================================
+
+    function isValidUser(data, userId) {
+      return hasRequiredFields([
+          'uid', 'email', 'name', 'phoneNumber', 'whatsappNumber',
+          'profileCompleted', 'createdAt', 'isVerified'
+        ]) &&
+        hasOnlyAllowedFields([
+          'uid', 'email', 'name', 'phoneNumber', 'whatsappNumber',
+          'role', 'profileCompleted', 'createdAt', 'governorate', 'center',
+          'university', 'faculty', 'studentIdCardUrl', 'ownerType',
+          'profileImageUrl', 'city', 'isVerified'
+        ]) &&
+        isValidString(data.uid, 1, 128) &&
+        data.uid == userId &&
+        isValidEmail(data.email) &&
+        isValidString(data.name, 0, 120) &&
+        isValidString(data.phoneNumber, 0, 30) &&
+        isValidString(data.whatsappNumber, 0, 30) &&
+        (!('role' in data) || data.role == null || data.role in ['student', 'owner', 'admin']) &&
+        data.profileCompleted is bool &&
+        isValidString(data.createdAt, 1, 50) &&
+        (!('governorate' in data) || isValidNullableString(data.governorate, 120)) &&
+        (!('center' in data) || isValidNullableString(data.center, 120)) &&
+        (!('university' in data) || isValidNullableString(data.university, 120)) &&
+        (!('faculty' in data) || isValidNullableString(data.faculty, 120)) &&
+        (!('studentIdCardUrl' in data) || isValidNullableString(data.studentIdCardUrl, 750000)) &&
+        (!('ownerType' in data) || isValidNullableString(data.ownerType, 120)) &&
+        (!('profileImageUrl' in data) || isValidNullableString(data.profileImageUrl, 750000)) &&
+        (!('city' in data) || isValidNullableString(data.city, 120)) &&
+        data.isVerified is bool;
+    }
+
+    function isValidAdminAccount(data) {
+      return hasRequiredFields([
+          'id', 'name', 'email', 'phone', 'role', 'createdAt', 'isSuperAdmin'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'name', 'email', 'phone', 'role', 'createdAt', 'isSuperAdmin'
+        ]) &&
+        isValidString(data.id, 1, 254) &&
+        isValidString(data.name, 1, 120) &&
+        isValidEmail(data.email) &&
+        isValidString(data.phone, 0, 30) &&
+        isValidString(data.role, 1, 120) &&
+        isValidString(data.createdAt, 1, 50) &&
+        data.isSuperAdmin is bool;
+    }
+
+    function isValidCommissionSettings(data) {
+      return hasRequiredFields(['ownerPercent', 'studentPercent']) &&
+        hasOnlyAllowedFields([
+          'ownerPercent', 'studentPercent', 'platformDepositAmount',
+          'isOwnerFree', 'isStudentFree', 'paymentWalletNumber', 'updatedAt'
+        ]) &&
+        data.ownerPercent is number && data.ownerPercent >= 0 && data.ownerPercent <= 100 &&
+        data.studentPercent is number && data.studentPercent >= 0 && data.studentPercent <= 100 &&
+        (!('platformDepositAmount' in data) ||
+         (data.platformDepositAmount is number && data.platformDepositAmount >= 0 && data.platformDepositAmount <= 1000000)) &&
+        (!('isOwnerFree' in data) || data.isOwnerFree is bool) &&
+        (!('isStudentFree' in data) || data.isStudentFree is bool) &&
+        (!('paymentWalletNumber' in data) || isValidString(data.paymentWalletNumber, 0, 30)) &&
+        (!('updatedAt' in data) || isValidString(data.updatedAt, 1, 50));
+    }
+
+    function isValidProperty(data) {
+      return hasRequiredFields([
+          'id', 'ownerId', 'ownerName', 'ownerPhone', 'ownerWhatsapp',
+          'ownerRating', 'isOwnerVerified', 'title', 'description',
+          'housingType', 'priceMonthly', 'deposit', 'governorate', 'city',
+          'district', 'nearestUniversity', 'distanceToUniversity',
+          'bedrooms', 'bathrooms', 'totalSpots', 'availableSpots', 'floor',
+          'hasElevator', 'furnishingStatus', 'amenities', 'images', 'rules',
+          'status', 'rating', 'reviewCount', 'viewsCount', 'createdAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'ownerId', 'ownerName', 'ownerPhone', 'ownerWhatsapp',
+          'ownerRating', 'isOwnerVerified', 'title', 'description',
+          'housingType', 'priceMonthly', 'deposit',
+          'ownerCommissionPercent', 'studentCommissionPercent',
+          'isOwnerFeeFree', 'isStudentFeeFree', 'ownerPaymentStatus',
+          'ownerFeeAmount', 'ownerTransferScreenshotUrl', 'ownerFeePaidAt',
+          'governorate', 'city', 'district', 'nearestUniversity',
+          'distanceToUniversity', 'bedrooms', 'bathrooms', 'totalSpots',
+          'availableSpots', 'floor', 'hasElevator', 'furnishingStatus',
+          'amenities', 'images', 'rules', 'status', 'rating', 'reviewCount',
+          'viewsCount', 'createdAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.ownerName, 0, 120) &&
+        isValidString(data.ownerPhone, 0, 30) &&
+        isValidString(data.ownerWhatsapp, 0, 30) &&
+        data.ownerRating is number && data.ownerRating >= 0 && data.ownerRating <= 5 &&
+        data.isOwnerVerified is bool &&
+        isValidString(data.title, 1, 200) &&
+        isValidString(data.description, 0, 5000) &&
+        isValidString(data.housingType, 1, 50) &&
+        data.priceMonthly is number && data.priceMonthly >= 0 && data.priceMonthly <= 1000000 &&
+        data.deposit is number && data.deposit >= 0 && data.deposit <= 1000000 &&
+        (!('ownerCommissionPercent' in data) || data.ownerCommissionPercent == null ||
+         (data.ownerCommissionPercent is number && data.ownerCommissionPercent >= 0 && data.ownerCommissionPercent <= 100)) &&
+        (!('studentCommissionPercent' in data) || data.studentCommissionPercent == null ||
+         (data.studentCommissionPercent is number && data.studentCommissionPercent >= 0 && data.studentCommissionPercent <= 100)) &&
+        (!('isOwnerFeeFree' in data) || data.isOwnerFeeFree is bool) &&
+        (!('isStudentFeeFree' in data) || data.isStudentFeeFree is bool) &&
+        (!('ownerPaymentStatus' in data) || data.ownerPaymentStatus in ['pending_payment', 'paid', 'free']) &&
+        (!('ownerFeeAmount' in data) ||
+         (data.ownerFeeAmount is number && data.ownerFeeAmount >= 0 && data.ownerFeeAmount <= 1000000)) &&
+        (!('ownerTransferScreenshotUrl' in data) || isValidNullableString(data.ownerTransferScreenshotUrl, 750000)) &&
+        (!('ownerFeePaidAt' in data) || isValidNullableString(data.ownerFeePaidAt, 50)) &&
+        isValidString(data.governorate, 0, 120) &&
+        isValidString(data.city, 0, 120) &&
+        isValidString(data.district, 0, 120) &&
+        isValidString(data.nearestUniversity, 0, 200) &&
+        isValidString(data.distanceToUniversity, 0, 200) &&
+        data.bedrooms is int && data.bedrooms >= 0 && data.bedrooms <= 100 &&
+        data.bathrooms is int && data.bathrooms >= 0 && data.bathrooms <= 100 &&
+        data.totalSpots is int && data.totalSpots >= 0 && data.totalSpots <= 100 &&
+        data.availableSpots is int && data.availableSpots >= 0 && data.availableSpots <= 100 &&
+        data.floor is int && data.floor >= -5 && data.floor <= 200 &&
+        data.hasElevator is bool &&
+        isValidString(data.furnishingStatus, 0, 80) &&
+        isValidList(data.amenities, 40) &&
+        (data.amenities.size() == 0 || isValidString(data.amenities[0], 0, 100)) &&
+        isValidList(data.images, 15) &&
+        (data.images.size() == 0 || isValidString(data.images[0], 0, 750000)) &&
+        isValidList(data.rules, 20) &&
+        (data.rules.size() == 0 || isValidString(data.rules[0], 0, 200)) &&
+        data.status in ['active', 'pending', 'rented'] &&
+        data.rating is number && data.rating >= 0 && data.rating <= 5 &&
+        data.reviewCount is int && data.reviewCount >= 0 && data.reviewCount <= 1000000 &&
+        data.viewsCount is int && data.viewsCount >= 0 && data.viewsCount <= 100000000 &&
+        isValidString(data.createdAt, 1, 50);
+    }
+
+    function isValidViewing(data) {
+      return hasRequiredFields([
+          'id', 'propertyId', 'propertyTitle', 'propertyImage', 'ownerId',
+          'ownerName', 'studentId', 'studentName', 'studentPhone',
+          'studentWhatsapp', 'bookingPrice', 'vodafoneCashNumber',
+          'isEscrowHeld', 'date', 'timeSlot', 'attendeesCount', 'notes',
+          'status', 'createdAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'propertyId', 'propertyTitle', 'propertyImage', 'ownerId',
+          'ownerName', 'studentId', 'studentName', 'studentPhone',
+          'studentWhatsapp', 'studentUniversity', 'studentFaculty',
+          'studentIdCardUrl', 'bookingPrice', 'transferScreenshotUrl',
+          'vodafoneCashNumber', 'isEscrowHeld', 'refundStatus', 'date',
+          'timeSlot', 'attendeesCount', 'notes', 'status', 'createdAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.propertyId, 1, 128) &&
+        isValidString(data.propertyTitle, 0, 200) &&
+        isValidString(data.propertyImage, 0, 120000) &&
+        isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.ownerName, 0, 120) &&
+        isValidString(data.studentId, 1, 128) &&
+        isValidString(data.studentName, 0, 120) &&
+        isValidString(data.studentPhone, 0, 30) &&
+        isValidString(data.studentWhatsapp, 0, 30) &&
+        (!('studentUniversity' in data) || isValidNullableString(data.studentUniversity, 120)) &&
+        (!('studentFaculty' in data) || isValidNullableString(data.studentFaculty, 120)) &&
+        (!('studentIdCardUrl' in data) || isValidNullableString(data.studentIdCardUrl, 750000)) &&
+        data.bookingPrice is number && data.bookingPrice >= 0 && data.bookingPrice <= 1000000 &&
+        (!('transferScreenshotUrl' in data) || isValidNullableString(data.transferScreenshotUrl, 750000)) &&
+        isValidString(data.vodafoneCashNumber, 0, 30) &&
+        data.isEscrowHeld is bool &&
+        (!('refundStatus' in data) || data.refundStatus == null ||
+         data.refundStatus in ['none', 'requested', 'refunded']) &&
+        isValidString(data.date, 0, 50) &&
+        isValidString(data.timeSlot, 0, 50) &&
+        data.attendeesCount is int && data.attendeesCount >= 1 && data.attendeesCount <= 50 &&
+        isValidString(data.notes, 0, 1000) &&
+        data.status in ['pending', 'accepted', 'rejected', 'refunded', 'completed', 'cancelled'] &&
+        isValidString(data.createdAt, 1, 50);
+    }
+
+    function isValidContract(data) {
+      return hasRequiredFields([
+          'id', 'propertyId', 'propertyTitle', 'ownerId', 'ownerName',
+          'studentId', 'studentName', 'monthlyRent', 'durationMonths',
+          'startDate', 'commissionRate', 'commissionAmount',
+          'commissionStatus', 'notes', 'createdAt'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'propertyId', 'propertyTitle', 'ownerId', 'ownerName',
+          'studentId', 'studentName', 'monthlyRent', 'durationMonths',
+          'startDate', 'commissionRate', 'commissionAmount',
+          'commissionStatus', 'receiptImage', 'notes', 'createdAt'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.propertyId, 1, 128) &&
+        isValidString(data.propertyTitle, 0, 200) &&
+        isValidString(data.ownerId, 1, 128) &&
+        isValidString(data.ownerName, 0, 120) &&
+        isValidString(data.studentId, 1, 128) &&
+        isValidString(data.studentName, 0, 120) &&
+        data.monthlyRent is number && data.monthlyRent >= 0 && data.monthlyRent <= 1000000 &&
+        data.durationMonths is int && data.durationMonths >= 1 && data.durationMonths <= 120 &&
+        isValidString(data.startDate, 1, 50) &&
+        data.commissionRate is number && data.commissionRate >= 0 && data.commissionRate <= 1 &&
+        data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 1000000 &&
+        data.commissionStatus in ['pending', 'under_review', 'paid'] &&
+        (!('receiptImage' in data) || isValidNullableString(data.receiptImage, 750000)) &&
+        isValidString(data.notes, 0, 1000) &&
+        isValidString(data.createdAt, 1, 50);
+    }
+
+    function isValidTransaction(data) {
+      return hasRequiredFields([
+          'id', 'title', 'partyName', 'partyRole', 'partyPhone',
+          'propertyTitle', 'totalAmount', 'commissionAmount', 'status', 'date'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'title', 'partyName', 'partyRole', 'partyPhone',
+          'propertyTitle', 'totalAmount', 'commissionAmount', 'status', 'date'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        isValidString(data.title, 0, 200) &&
+        isValidString(data.partyName, 0, 120) &&
+        isValidString(data.partyRole, 0, 50) &&
+        isValidString(data.partyPhone, 0, 30) &&
+        isValidString(data.propertyTitle, 0, 200) &&
+        data.totalAmount is number && data.totalAmount >= 0 && data.totalAmount <= 10000000 &&
+        data.commissionAmount is number && data.commissionAmount >= 0 && data.commissionAmount <= 10000000 &&
+        isValidString(data.status, 0, 50) &&
+        isValidString(data.date, 1, 50);
+    }
+
+    function isValidConversation(data) {
+      return hasRequiredFields(['participants']) &&
+        hasOnlyAllowedFields([
+          'id', 'propertyId', 'propertyTitle', 'ownerId', 'ownerName',
+          'studentId', 'studentName', 'participants', 'lastMessage',
+          'lastMessageTime', 'unreadCount'
+        ]) &&
+        data.participants is list &&
+        data.participants.size() >= 1 &&
+        data.participants.size() <= 5 &&
+        isValidString(data.participants[0], 1, 128) &&
+        (data.participants.size() < 2 || isValidString(data.participants[1], 1, 128)) &&
+        (data.participants.size() < 3 || isValidString(data.participants[2], 1, 128)) &&
+        (data.participants.size() < 4 || isValidString(data.participants[3], 1, 128)) &&
+        (data.participants.size() < 5 || isValidString(data.participants[4], 1, 128)) &&
+        (!('id' in data) || isValidString(data.id, 1, 128)) &&
+        (!('propertyId' in data) || isValidString(data.propertyId, 0, 128)) &&
+        (!('propertyTitle' in data) || isValidString(data.propertyTitle, 0, 200)) &&
+        (!('ownerId' in data) || isValidString(data.ownerId, 0, 128)) &&
+        (!('ownerName' in data) || isValidString(data.ownerName, 0, 120)) &&
+        (!('studentId' in data) || isValidString(data.studentId, 0, 128)) &&
+        (!('studentName' in data) || isValidString(data.studentName, 0, 120)) &&
+        (!('lastMessage' in data) || isValidString(data.lastMessage, 0, 2000)) &&
+        (!('lastMessageTime' in data) ||
+         isValidString(data.lastMessageTime, 1, 50) ||
+         data.lastMessageTime is timestamp) &&
+        (!('unreadCount' in data) ||
+         (data.unreadCount is int && data.unreadCount >= 0 && data.unreadCount <= 100000));
+    }
+
+    function isValidMessage(data, conversationId, messageId) {
+      return hasRequiredFields([
+          'id', 'conversationId', 'senderId', 'receiverId',
+          'text', 'timestamp', 'isRead'
+        ]) &&
+        hasOnlyAllowedFields([
+          'id', 'conversationId', 'senderId', 'receiverId',
+          'text', 'timestamp', 'isRead'
+        ]) &&
+        isValidString(data.id, 1, 128) &&
+        data.id == messageId &&
+        isValidString(data.conversationId, 1, 128) &&
+        data.conversationId == conversationId &&
+        isValidString(data.senderId, 1, 128) &&
+        isValidString(data.receiverId, 0, 128) &&
+        isValidString(data.text, 1, 2000) &&
+        (isValidString(data.timestamp, 1, 50) || data.timestamp is timestamp) &&
+        data.isRead is bool;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // 1. Users collection (PII protected: owner or admin only; strict role lock)
+    match /users/{userId} {
+      allow read: if isOwner(userId) || isAdmin();
+
+      allow create: if isAuthenticated() &&
+        isValidUser(request.resource.data, userId) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            uidUnchanged() &&
+            request.resource.data.get('isVerified', false) == false &&
+            (request.resource.data.get('role', null) == null ||
+             request.resource.data.get('role', null) in ['student', 'owner'])
+          )
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidUser(request.resource.data, userId) && (
+          isAdmin() || (
+            isOwner(userId) &&
+            uidNotModified() &&
+            areImmutableFieldsUnchanged(['uid', 'createdAt']) &&
+            request.resource.data.get('isVerified', false) == resource.data.get('isVerified', false) &&
+            (
+              request.resource.data.get('role', null) == resource.data.get('role', null) ||
+              (
+                (resource.data.get('role', null) == null || resource.data.get('role', '') == '') &&
+                request.resource.data.get('role', null) in ['student', 'owner']
+              )
+            )
+          )
+        );
+
+      allow delete: if isOwner(userId) || isAdmin();
+    }
+
+    // 2. Admins registry (self-lookup by lowercase email allowed on get; list & writes admin-only)
+    match /admins/{adminId} {
+      allow get: if isAdmin() ||
+        (hasAuthEmail() && request.auth.token.email.lower() == adminId);
+      allow list: if isAdmin();
+
+      allow create: if isAdmin() &&
+        isValidAdminAccount(request.resource.data) &&
+        (!request.resource.data.isSuperAdmin || isSuperAdmin());
+
+      allow update: if isAdmin() &&
+        isValidAdminAccount(request.resource.data) &&
+        (!resource.data.isSuperAdmin || isSuperAdmin()) &&
+        (!request.resource.data.isSuperAdmin || isSuperAdmin());
+
+      allow delete: if isAdmin() &&
+        (!resource.data.isSuperAdmin || isSuperAdmin());
+    }
+
+    // 3. Settings collection (public read for commission disclosure; admin-only write)
+    match /settings/{settingId} {
+      allow read: if true;
+
+      allow create, update: if isAdmin() && (
+        settingId == 'commission'
+          ? isValidCommissionSettings(request.resource.data)
+          : request.resource.data.keys().size() <= 20
+      );
+
+      allow delete: if isAdmin();
+    }
+
+    // 4. Properties collection (active public read; owner-scoped pending/rented; strict fee & publish guards)
+    match /properties/{propertyId} {
+      allow read: if resource.data.status == 'active' ||
+        isAdmin() ||
+        (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+
+      allow create: if isAuthenticated() &&
+        isValidProperty(request.resource.data) && (
+          isAdmin() || (
+            isOwnerRole() &&
+            request.resource.data.id == propertyId &&
+            request.resource.data.ownerId == request.auth.uid &&
+            request.resource.data.get('isOwnerFeeFree', false) == false &&
+            request.resource.data.get('isStudentFeeFree', false) == false &&
+            request.resource.data.get('ownerCommissionPercent', null) == null &&
+            request.resource.data.get('studentCommissionPercent', null) == null &&
+            request.resource.data.get('isOwnerVerified', false) ==
+              get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isVerified', false) &&
+            request.resource.data.priceMonthly is number &&
+            request.resource.data.priceMonthly > 0 &&
+            request.resource.data.priceMonthly <= 200000 &&
+            (
+              (request.resource.data.status == 'pending' &&
+               request.resource.data.get('ownerPaymentStatus', 'pending_payment') == 'pending_payment') ||
+              (isGlobalOwnerFree() &&
+               request.resource.data.status == 'active' &&
+               request.resource.data.get('ownerPaymentStatus', '') == 'free')
+            )
+          )
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidProperty(request.resource.data) && (
+          isAdmin() || (
+            isOwnerRole() &&
+            resource.data.ownerId == request.auth.uid &&
+            areImmutableFieldsUnchanged([
+              'id', 'ownerId', 'createdAt', 'isOwnerVerified',
+              'ownerRating', 'rating', 'reviewCount', 'viewsCount'
+            ]) &&
+            request.resource.data.get('isOwnerFeeFree', false) ==
+              resource.data.get('isOwnerFeeFree', false) &&
+            request.resource.data.get('isStudentFeeFree', false) ==
+              resource.data.get('isStudentFeeFree', false) &&
+            request.resource.data.get('studentCommissionPercent', null) ==
+              resource.data.get('studentCommissionPercent', null) &&
+            (
+              request.resource.data.get('ownerCommissionPercent', null) ==
+                resource.data.get('ownerCommissionPercent', null) ||
+              (
+                resource.data.get('ownerCommissionPercent', null) == null &&
+                request.resource.data.get('ownerPaymentStatus', '') == 'paid' &&
+                request.resource.data.get('ownerCommissionPercent', null) is number &&
+                request.resource.data.ownerCommissionPercent == globalOwnerPercent()
+              )
+            ) &&
+            (
+              request.resource.data.get('ownerPaymentStatus', 'pending_payment') != 'free' ||
+              resource.data.get('ownerPaymentStatus', '') == 'free' ||
+              resource.data.get('isOwnerFeeFree', false) == true ||
+              isGlobalOwnerFree()
+            ) &&
+            request.resource.data.status in ['pending', 'active', 'rented'] &&
+            (
+              request.resource.data.status != 'active' ||
+              resource.data.status == 'active' ||
+              (
+                request.resource.data.get('ownerPaymentStatus', '') == 'paid' &&
+                request.resource.data.get('ownerTransferScreenshotUrl', null) is string &&
+                request.resource.data.ownerTransferScreenshotUrl.size() > 10
+              ) ||
+              resource.data.get('isOwnerFeeFree', false) == true ||
+              isGlobalOwnerFree()
+            ) &&
+            request.resource.data.priceMonthly is number &&
+            request.resource.data.priceMonthly > 0 &&
+            request.resource.data.priceMonthly <= 200000
+          )
+        );
+
+      allow delete: if isAdmin() ||
+        (isOwnerRole() && resource.data.ownerId == request.auth.uid);
+    }
+
+    // 5. Viewings / Bookings collection (student creates & cancels own pending; admin verifies/manages)
+    match /viewings/{viewingId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.studentId == request.auth.uid ||
+          resource.data.ownerId == request.auth.uid
+        )
+      );
+
+      allow create: if isAuthenticated() &&
+        isValidViewing(request.resource.data) && (
+          isAdmin() || (
+            isStudentRole() &&
+            request.resource.data.id == viewingId &&
+            request.resource.data.studentId == request.auth.uid &&
+            request.resource.data.ownerId != request.auth.uid &&
+            request.resource.data.status == 'pending' &&
+            request.resource.data.get('refundStatus', 'none') == 'none' &&
+            request.resource.data.bookingPrice is number &&
+            request.resource.data.bookingPrice >= 0 &&
+            request.resource.data.bookingPrice <= 50000 &&
+            request.resource.data.propertyId is string &&
+            request.resource.data.propertyId.size() > 0
+          )
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidViewing(request.resource.data) && (
+          isAdmin() || (
+            isStudentRole() &&
+            resource.data.studentId == request.auth.uid &&
+            resource.data.status == 'pending' &&
+            request.resource.data.status == 'cancelled' &&
+            areImmutableFieldsUnchanged([
+              'id', 'studentId', 'ownerId', 'propertyId', 'bookingPrice',
+              'isEscrowHeld', 'vodafoneCashNumber', 'createdAt'
+            ]) &&
+            request.resource.data.get('refundStatus', 'none') ==
+              resource.data.get('refundStatus', 'none')
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 6. Contracts collection (admin creates/deletes/approves; owner submits commission receipt only)
+    match /contracts/{contractId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() && (
+          resource.data.ownerId == request.auth.uid ||
+          resource.data.studentId == request.auth.uid
+        )
+      );
+
+      allow create: if isAdmin() && isValidContract(request.resource.data);
+
+      allow update: if isAuthenticated() &&
+        isValidContract(request.resource.data) && (
+          isAdmin() || (
+            isOwnerRole() &&
+            resource.data.ownerId == request.auth.uid &&
+            resource.data.commissionStatus == 'pending' &&
+            request.resource.data.commissionStatus == 'under_review' &&
+            request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+              'commissionStatus', 'receiptImage'
+            ]) &&
+            request.resource.data.receiptImage is string &&
+            request.resource.data.receiptImage.size() > 0 &&
+            request.resource.data.receiptImage.size() <= 750000
+          )
+        );
+
+      allow delete: if isAdmin();
+    }
+
+    // 7. Transactions collection (strictly admin-only)
+    match /transactions/{transactionId} {
+      allow read: if isAdmin();
+      allow create, update: if isAdmin() && isValidTransaction(request.resource.data);
+      allow delete: if isAdmin();
+    }
+
+    // 8. Conversations & Messages (participant-scoped; no non-participant access or hijacking)
+    match /conversations/{conversationId} {
+      allow read: if isAdmin() || (
+        isAuthenticated() &&
+        request.auth.uid in resource.data.participants
+      );
+
+      allow create: if isAuthenticated() &&
+        isValidConversation(request.resource.data) && (
+          isAdmin() ||
+          request.auth.uid in request.resource.data.participants
+        );
+
+      allow update: if isAuthenticated() &&
+        isValidConversation(request.resource.data) && (
+          isAdmin() || (
+            request.auth.uid in resource.data.participants &&
+            request.resource.data.participants.size() == resource.data.participants.size() &&
+            request.resource.data.participants.toSet() == resource.data.participants.toSet()
+          )
+        );
+
+      allow delete: if isAdmin();
+
+      match /messages/{messageId} {
+        allow read: if isAdmin() || isConversationParticipant(conversationId);
+
+        allow create: if isAuthenticated() &&
+          isValidMessage(request.resource.data, conversationId, messageId) && (
+            isAdmin() || (
+              isConversationParticipant(conversationId) &&
+              request.resource.data.senderId == request.auth.uid &&
+              request.resource.data.isRead == false
+            )
+          );
+
+        allow update: if isAuthenticated() &&
+          isValidMessage(request.resource.data, conversationId, messageId) && (
+            isAdmin() || (
+              isConversationParticipant(conversationId) &&
+              request.resource.data.diff(resource.data).affectedKeys().hasOnly(['isRead']) &&
+              request.resource.data.isRead is bool
+            )
+          );
+
+        allow delete: if isAdmin();
+      }
+    }
+
+    // Default deny all other paths.
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
